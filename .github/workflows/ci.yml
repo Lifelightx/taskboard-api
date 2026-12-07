@@ -1,7 +1,7 @@
 # CI for taskboard-api: install and test on every push and pull request
 name: CI
 
-on: push
+on: [push, pull_request]
 
 jobs:
   test:
