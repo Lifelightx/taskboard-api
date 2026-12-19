@@ -1,5 +1,6 @@
-# CI for taskboard-api: lint and test side by side, then smoke, then deploy (main only).
+# CI for taskboard-api: lint and test side by side, then smoke and package, then deploy (main only).
 # ep08: needs sets the order, if decides who runs, outputs pass results down the line.
+# ep09: package ships the .tgz as an artifact; lint keeps its ESLint cache on the shelf.
 name: CI
 
 on:
@@ -25,6 +26,13 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ vars.NODE_VERSION || '20' }}
+      - name: Restore ESLint cache
+        uses: actions/cache@v4
+        with:
+          path: .eslintcache
+          key: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.js') }}
+          restore-keys: |
+            eslint-${{ runner.os }}-
       - run: npm run lint
 
   test:
@@ -66,16 +74,41 @@ jobs:
           API_KEY: ${{ secrets.SMOKE_API_KEY }}
         run: ./smoke.sh
 
+  package:
+    name: Package
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ vars.NODE_VERSION || '20' }}
+      - name: Build the package
+        run: npm pack
+      - name: Ship it as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: package
+          path: taskboard-api-*.tgz
+          retention-days: 7
+          if-no-files-found: error
+
   deploy:
     name: Deploy
-    needs: [test, smoke]
+    needs: [test, smoke, package]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
+      - name: Get the package
+        uses: actions/download-artifact@v4
+        with:
+          name: package
       - name: Deploy (placeholder until ep12)
         env:
           TESTS: ${{ needs.test.outputs.tests }}
-        run: echo "Deploying ${GITHUB_SHA::7} with $TESTS passing tests"
+        run: |
+          ls -l *.tgz
+          echo "Deploying $(ls *.tgz) with $TESTS passing tests"
 
   summary:
     name: Summary
