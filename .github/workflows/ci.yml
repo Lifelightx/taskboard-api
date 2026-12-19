@@ -1,28 +1,51 @@
-# CI for taskboard-api: install and test on every push and pull request
+# CI for taskboard-api: lint and test side by side, then a smoke test.
+# Each job: checkout, then our own setup action (.github/actions/setup).
 name: CI
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+
+env:
+  NODE_ENV: test
+  PORT: 3000
 
 jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: npm run lint
+
   test:
     name: Run tests
     runs-on: ubuntu-latest
     steps:
-      - name: Check out code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Run tests and save the log
+        shell: bash
+        run: npm test | tee test.log
 
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Show versions
+  smoke:
+    name: Smoke test
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Save the Node version
+        run: echo "NODE_VERSION=$(node --version)" >> "$GITHUB_ENV"
+      - name: Start server and check /health
+        working-directory: scripts
         run: |
-          node --version
-          npm --version
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests
-        run: npm test
+          ./smoke.sh
+          echo "Checked on Node $NODE_VERSION"
