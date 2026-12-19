@@ -1,6 +1,5 @@
-# CI for taskboard-api: lint and test side by side, then a smoke test.
-# Each job: checkout, then our own setup action (.github/actions/setup).
-# Node version comes from the repo variable NODE_VERSION (Settings > Variables), default 20.
+# CI for taskboard-api: lint and test side by side, then smoke, then deploy (main only).
+# ep08: needs sets the order, if decides who runs, outputs pass results down the line.
 name: CI
 
 on:
@@ -31,6 +30,8 @@ jobs:
   test:
     name: Run tests
     runs-on: ubuntu-latest
+    outputs:
+      tests: ${{ steps.count.outputs.tests }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -39,6 +40,15 @@ jobs:
       - name: Run tests and save the log
         shell: bash
         run: npm test | tee test.log
+      - name: Count passing tests
+        id: count
+        run: echo "tests=$(grep -oP '^ℹ pass \K\d+' test.log)" >> "$GITHUB_OUTPUT"
+      - name: Save the log if tests failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: test.log
 
   smoke:
     name: Smoke test
@@ -49,13 +59,38 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           node-version: ${{ vars.NODE_VERSION || '20' }}
-      - name: Save the Node version
-        run: echo "NODE_VERSION=$(node --version)" >> "$GITHUB_ENV"
       - name: Start server and check /health
         working-directory: scripts
         env:
           APP_VERSION: ${{ github.sha }}
           API_KEY: ${{ secrets.SMOKE_API_KEY }}
+        run: ./smoke.sh
+
+  deploy:
+    name: Deploy
+    needs: [test, smoke]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy (placeholder until ep12)
+        env:
+          TESTS: ${{ needs.test.outputs.tests }}
+        run: echo "Deploying ${GITHUB_SHA::7} with $TESTS passing tests"
+
+  summary:
+    name: Summary
+    needs: [test, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write the run summary
+        env:
+          TESTS: ${{ needs.test.outputs.tests }}
+          TEST_RESULT: ${{ needs.test.result }}
+          SMOKE_RESULT: ${{ needs.smoke.result }}
         run: |
-          ./smoke.sh
-          echo "Checked on Node $NODE_VERSION"
+          {
+            echo "### taskboard-api"
+            echo "- tests: $TEST_RESULT (${TESTS:-0} passed)"
+            echo "- smoke: $SMOKE_RESULT"
+          } >> "$GITHUB_STEP_SUMMARY"
