@@ -1,4 +1,5 @@
-# Nightly: run the tests every night at 02:00 UTC, or on demand
+# Nightly: every night at 02:00 UTC, or on demand.
+# ep10: calls the same test.yml as CI, on a bigger grid (Ubuntu + Windows, Node 22 + 24, minus Windows on 22).
 name: Nightly
 
 on:
@@ -9,18 +10,15 @@ on:
 jobs:
   test:
     name: Run tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out code
-        uses: actions/checkout@v4
-
-      - name: Set up Node
-        uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run tests
-        run: npm test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: ["22", "24"]
+        exclude:
+          - os: windows-latest
+            node-version: "22"
+    uses: ./.github/workflows/test.yml
+    with:
+      node-version: ${{ matrix.node-version }}
+      os: ${{ matrix.os }}

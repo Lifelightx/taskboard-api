@@ -1,0 +1,44 @@
+# Reusable test workflow: one job, called by ci.yml and nightly.yml.
+# ep10: on workflow_call it takes a Node version and an OS, and returns the passing test count.
+name: Test
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version to test on
+        type: string
+        required: true
+      os:
+        description: Runner to test on
+        type: string
+        default: ubuntu-latest
+    outputs:
+      tests:
+        description: Number of passing tests
+        value: ${{ jobs.test.outputs.tests }}
+
+jobs:
+  test:
+    name: Node ${{ inputs.node-version }} · ${{ inputs.os }}
+    runs-on: ${{ inputs.os }}
+    outputs:
+      tests: ${{ steps.count.outputs.tests }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Run tests and save the log
+        shell: bash
+        run: npm test | tee test.log
+      - name: Count passing tests
+        id: count
+        shell: bash
+        run: echo "tests=$(awk '$2 == "pass" { print $3 }' test.log)" >> "$GITHUB_OUTPUT"
+      - name: Save the log if tests failed
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log-${{ inputs.os }}-${{ inputs.node-version }}
+          path: test.log
